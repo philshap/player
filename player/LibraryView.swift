@@ -560,7 +560,8 @@ struct LibraryView: View {
                 .keyboardShortcut("i", modifiers: .command)
 
                 Button("Edit Cue Points…") {
-                    openWindow(id: CueEditorView.windowID, value: firstTrack.id)
+                    appState.previewPlayback.loadPaused(firstTrack)
+                    openWindow(id: "player")
                 }
                 .disabled(selectedTracks.count > 1)
 

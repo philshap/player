@@ -243,9 +243,6 @@ struct PlayerView: View {
     @State private var mainTint:    Color = .accentColor
     @State private var previewTint: Color = .accentColor
 
-    private let mainDeckHeight:    CGFloat = 162
-    private let previewDeckHeight: CGFloat = 108
-
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
@@ -263,12 +260,17 @@ struct PlayerView: View {
 
                 PreviewDeckView(
                     controller: appState.previewPlayback,
-                    tint: previewTint
+                    tint: previewTint,
+                    // Cue points are locked, like other edits, while performing.
+                    isEditable: !appState.isPerformanceMode,
+                    onSetCuePoints: { track, range in
+                        appState.setCuePoints(in: range.storedCueIn, out: range.storedCueOut, for: track)
+                    }
                 )
                 .padding(.horizontal, 22)
                 .padding(.vertical, 14)
             }
-            .frame(minWidth: 520, minHeight: 380)
+            .frame(minWidth: 520, minHeight: 470)
             .navigationTitle(appState.isPerformanceMode ? "Player — Performance" : "Player")
             .preferredColorScheme(.dark)
         }
@@ -588,11 +590,12 @@ private struct GapPickerView: View {
 
 // MARK: - Preview Deck
 
-private struct PreviewDeckView: View {
+/// Preview transport plus cue point editing for the loaded track.
+struct PreviewDeckView: View {
     let controller: PreviewPlaybackController
     let tint: Color
-
-    private let height: CGFloat = 108
+    let isEditable: Bool
+    let onSetCuePoints: (Track, CueRange) -> Void
 
     var body: some View {
         let isStereo = controller.outputChannel == .both
@@ -622,105 +625,169 @@ private struct PreviewDeckView: View {
                 .help(isStereo ? "Switch to right channel only" : "Switch to stereo output")
             }
 
-            // Deck body
-            ZStack {
-                // Layer 0: waveform background (inset so time labels sit in the margins)
-                WaveformSeekBar(
-                    waveformData: controller.waveformData,
-                    currentTime: controller.currentTime,
-                    duration: max(controller.duration, 0.01),
-                    tint: tint,
-                    onBeginSeek: { controller.beginInteractiveSeek() },
-                    onSeek: { controller.seek(to: $0) },
-                    onEndSeek: { controller.endInteractiveSeek() }
-                )
-                .padding(.horizontal, 48)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-                // Layer 1: time labels at vertical center, in the left/right margins
-                HStack {
-                    Text(controller.currentTime.mmss())
-                        .font(.system(size: 11, design: .monospaced))
-                        .foregroundStyle(tint)
-                        .frame(width: 46, alignment: .trailing)
-                    Spacer()
-                    Text(controller.duration.mmss())
-                        .font(.system(size: 11, design: .monospaced))
-                        .foregroundStyle(.secondary.opacity(0.5))
-                        .frame(width: 46, alignment: .leading)
+            // Track info and transport
+            HStack(spacing: 10) {
+                TrackArtworkView(data: controller.currentTrack?.artworkData, size: 40)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(controller.currentTrack?.title ?? "No track loaded")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(controller.currentTrack != nil ? .primary : .secondary)
+                    if let track = controller.currentTrack {
+                        HStack(spacing: 6) {
+                            Text(track.artist)
+                                .font(.system(size: 11))
+                                .foregroundStyle(.secondary)
+                            BPMBadge(bpm: track.bpm, tint: tint)
+                        }
+                    }
                 }
-                .frame(maxWidth: .infinity)
-                .allowsHitTesting(false)
+                .lineLimit(1)
+                Spacer(minLength: 0)
+                TransportButton(
+                    icon: controller.isPlaying ? "pause.fill" : "play.fill",
+                    action: { controller.togglePlayPause() },
+                    isPrimary: true, size: 32, tint: tint
+                )
+                TransportButton(icon: "stop.fill", action: { controller.stop() }, size: 32, tint: tint)
+                VolumeControl(
+                    value: Binding(get: { controller.volume }, set: { controller.volume = $0 }),
+                    step: 0.05,
+                    name: "Preview volume"
+                )
+            }
 
-                // Layer 3: content
-                VStack(spacing: 0) {
-                    // Track info
-                    HStack(spacing: 12) {
-                        TrackArtworkView(
-                            data: controller.currentTrack?.artworkData,
-                            size: 48
-                        )
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(controller.currentTrack?.title ?? "No track loaded")
-                                .font(.system(size: 15, weight: .semibold))
-                                .lineLimit(1)
-                                .truncationMode(.tail)
-                                .foregroundStyle(controller.currentTrack != nil ? .primary : .secondary)
-                            if let track = controller.currentTrack {
-                                HStack(spacing: 6) {
-                                    if !track.artist.isEmpty {
-                                        Text(track.artist)
-                                            .font(.system(size: 11))
-                                            .foregroundStyle(.secondary.opacity(0.7))
-                                            .lineLimit(1)
-                                    }
-                                    if track.bpm != nil {
-                                        Text("·").foregroundStyle(.secondary.opacity(0.35))
-                                    }
-                                    BPMBadge(bpm: track.bpm, tint: tint)
-                                }
-                            }
-                        }
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 4)
-                        .background(.black.opacity(0.52), in: RoundedRectangle(cornerRadius: 5))
-                        Spacer(minLength: 0)
-                    }
-                    .padding(.horizontal, 14)
-                    .padding(.top, 10)
-
-                    Spacer(minLength: 0)
-
-                    // Transport controls
-                    VStack(spacing: 2) {
-                        HStack(spacing: 4) {
-                            TransportButton(
-                                icon: controller.isPlaying ? "pause.fill" : "play.fill",
-                                action: { controller.togglePlayPause() },
-                                isPrimary: true, size: 32, tint: tint
-                            )
-                            TransportButton(
-                                icon: "stop.fill",
-                                action: { controller.stop() },
-                                size: 32, tint: tint
-                            )
-                            Spacer()
-                            VolumeControl(
-                                value: Binding(
-                                    get: { controller.volume },
-                                    set: { controller.volume = $0 }
-                                ),
-                                step: 0.05,
-                                name: "Preview volume"
-                            )
-                        }
-                        .padding(.bottom, 10)
-                    }
-                    .padding(.horizontal, 14)
+            Group {
+                if let track = controller.currentTrack {
+                    PreviewCueEditor(
+                        controller: controller, track: track, tint: tint,
+                        isEditable: isEditable, onSetCuePoints: onSetCuePoints
+                    )
+                    // Discard an unfinished drag when another track is loaded.
+                    .id(track.id)
+                } else {
+                    RoundedRectangle(cornerRadius: 6).fill(.quaternary.opacity(0.5))
                 }
             }
-            .frame(height: height)
-            .clipShape(RoundedRectangle(cornerRadius: 8))
+            .frame(minHeight: 124)
         }
+    }
+}
+
+// MARK: - Preview Cue Editor
+
+/// The preview deck's waveform, showing the whole track with draggable cue points.
+private struct PreviewCueEditor: View {
+    let controller: PreviewPlaybackController
+    let track: Track
+    let tint: Color
+    let isEditable: Bool
+    let onSetCuePoints: (Track, CueRange) -> Void
+
+    /// Cue positions while a handle is being dragged; saved when the drag ends.
+    @State private var draggedRange: CueRange?
+
+    /// How much of the track to play when auditioning the cue-out point.
+    private static let cueOutLeadIn: TimeInterval = 5
+
+    var body: some View {
+        let range = draggedRange ?? CueRange(
+            cueIn: track.cuePointIn, cueOut: track.cuePointOut, duration: controller.fileDuration
+        )
+
+        VStack(spacing: 8) {
+            if let waveform = controller.waveformData {
+                CueWaveformView(
+                    waveform: waveform,
+                    range: Binding(get: { range }, set: { draggedRange = $0 }),
+                    onCommit: { save(draggedRange ?? range) },
+                    onBeginSeek: { controller.beginInteractiveSeek() },
+                    onSeek: { controller.seek(toTrackTime: $0) },
+                    onEndSeek: { controller.endInteractiveSeek() },
+                    tint: tint,
+                    isEditable: isEditable
+                ) {
+                    PreviewPlayhead(controller: controller)
+                }
+            } else {
+                RoundedRectangle(cornerRadius: 6)
+                    .fill(.quaternary.opacity(0.5))
+                    .overlay { ProgressView().controlSize(.small) }
+            }
+            controls(range)
+        }
+    }
+
+    private func controls(_ range: CueRange) -> some View {
+        HStack(spacing: 8) {
+            CueTimeStepper(label: "In", time: range.cueIn, color: .green) { delta in
+                var range = range
+                range.moveCueIn(to: range.cueIn + delta)
+                save(range)
+            }
+            .disabled(!isEditable)
+            Button("Play from Cue In", systemImage: "backward.end.fill") {
+                controller.play(fromTrackTime: range.cueIn)
+            }
+            .help("Play from the cue-in point")
+
+            Spacer(minLength: 0)
+            PreviewTimeLabel(controller: controller, tint: tint)
+            Button("Reset") {
+                save(CueRange(cueIn: nil, cueOut: nil, duration: range.duration))
+            }
+            .labelStyle(.titleOnly)
+            .disabled(!isEditable || (range.storedCueIn == nil && range.storedCueOut == nil))
+            .help("Move both cues back to the start and end of the track")
+            Spacer(minLength: 0)
+
+            Button("Play to Cue Out", systemImage: "forward.end.fill") {
+                controller.play(fromTrackTime: max(range.cueIn, range.cueOut - Self.cueOutLeadIn))
+            }
+            .help("Play the last \(Int(Self.cueOutLeadIn)) seconds before the cue-out point")
+            CueTimeStepper(label: "Out", time: range.cueOut, color: .red) { delta in
+                var range = range
+                range.moveCueOut(to: range.cueOut + delta)
+                save(range)
+            }
+            .disabled(!isEditable)
+        }
+        .labelStyle(.iconOnly)
+        .controlSize(.small)
+        .focusable(false)
+        // The waveform's decoded length is needed to place the cues.
+        .disabled(controller.waveformData == nil)
+    }
+
+    private func save(_ range: CueRange) {
+        onSetCuePoints(track, range)
+        draggedRange = nil
+    }
+}
+
+// The two views below are the only observers of the preview deck's `currentTime`, so the
+// waveform isn't redrawn on every tick.
+
+private struct PreviewPlayhead: View {
+    let controller: PreviewPlaybackController
+
+    var body: some View {
+        let duration = controller.fileDuration
+        if duration > 0 {
+            CuePlayheadLine(fraction: (controller.trackTime / duration).clamped(to: 0...1))
+        }
+    }
+}
+
+/// Position and length measured from the start of the file, to match the cue times.
+private struct PreviewTimeLabel: View {
+    let controller: PreviewPlaybackController
+    let tint: Color
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Text(controller.trackTime.mmss()).foregroundStyle(tint)
+            Text("/ \(controller.fileDuration.mmss())").foregroundStyle(.secondary)
+        }
+        .font(.system(size: 11, design: .monospaced))
     }
 }

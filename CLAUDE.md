@@ -80,11 +80,10 @@ The library is a self-contained folder (`library.sqlite` + `Music/` subfolder). 
 
 ### Multi-Window Layout
 
-The app uses four window types (defined in `playerApp.swift`):
+The app uses three window types (defined in `playerApp.swift`):
 - `Window("Library", id: "library")` — `LibraryView`
-- `Window("Player", id: "player")` — `PlayerView`
+- `Window("Player", id: "player")` — `PlayerView`; its preview deck is also the cue point editor
 - `WindowGroup("Playlist", id: "playlist", for: String.self)` — `PlaylistWindowView`, one per playlist
-- `WindowGroup("Cue Points", id: "cue-editor", for: UUID.self)` — `CueEditorView`, one per track
 
 Global keyboard shortcuts are registered via `CommandMenu("Playback")` in the scene's `.commands` modifier.
 

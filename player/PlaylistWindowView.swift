@@ -275,7 +275,8 @@ struct PlaylistWindowView: View {
         .keyboardShortcut("i", modifiers: .command)
 
         Button("Edit Cue Points…") {
-            openWindow(id: CueEditorView.windowID, value: track.id)
+            appState.previewPlayback.loadPaused(track)
+            openWindow(id: "player")
         }
 
         Divider()

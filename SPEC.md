@@ -81,6 +81,11 @@ The primary concern is preventing accidental modifications during live playback 
 - Playback controls (play, pause, stop, next, previous, restart)
 - Waveform seek bar with click-to-seek on both decks; level meter on the main deck
 - Preview/cue section with its own controls and track info
+- Preview waveform shows the whole track with draggable cue-in and cue-out handles; an unset cue sits at the start or end of the track
+- Steppers adjust each cue by 0.1 s; Reset moves both back to the ends; buttons play from cue in and the last 5 seconds to cue out
+- Clicking or dragging between the cues moves the playback position without resuming a paused track
+- Cue changes are saved when a drag ends. A track playing on the main deck keeps its cues until it is next loaded. Cues are locked in performance mode
+- Edit Cue Points in a track's context menu loads it in preview, paused, and brings this window forward
 - Channel routing toggle per output (left-only vs. both channels)
 - Volume control for preview — slider with clickable speaker icons at each end that step the volume (5% per click, hold to repeat)
 - System volume control on the main deck — same control, stepping 1/64 per click for micro-adjusting the Mac's output volume; raising it from 0 unmutes, lowering to 0 mutes (hidden when the output device has no volume control, e.g. HDMI)
@@ -98,14 +103,6 @@ The primary concern is preventing accidental modifications during live playback 
 - Playlist statistics footer: track count, total duration, BPM range/avg, average rating, unplayed count
 - Window closes automatically on playlist delete
 - Performance controls (seek bar, transport, gap picker) shown in the active playlist's window during performance mode
-
-### Cue Point Window
-- Opens from a track's context menu in the library or a playlist, one window per track
-- Waveform of the whole track with draggable cue-in and cue-out handles; an unset cue sits at the start or end of the track
-- Steppers adjust each cue by 0.1 s; Reset moves both back to the ends
-- Auditioning uses the preview deck (sharing the audio already decoded for the waveform, so it starts at once), with Play/Pause, Stop, Play from Cue In and Play to Cue Out
-- Clicking between the cues moves the playback position without starting playback or resuming a paused track
-- Changes are saved when a drag ends. A track playing on the main deck keeps its cues until it is next loaded
 
 ## Audio Architecture
 
@@ -129,7 +126,7 @@ The primary concern is preventing accidental modifications during live playback 
 - Date added
 - Play count and last played date
 - Rating (0–5 stars)
-- Cue point in / cue point out (set in the cue point window; auto-advance on cue-out)
+- Cue point in / cue point out (set on the preview deck; auto-advance on cue-out)
 - Album artwork (stored as JPEG thumbnail, up to 200px)
 
 ### Playlist

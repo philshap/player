@@ -3,7 +3,7 @@
 //  player
 //
 
-@preconcurrency import AVFoundation
+import AVFoundation
 import Foundation
 import Observation
 
@@ -28,6 +28,18 @@ final class PreviewPlaybackController: PlaybackController {
 
     override var shouldApplyCuePoints: Bool { !bypassCuePoints }
 
+    /// The deck shows the cue points on a waveform of the whole track.
+    override var waveformCoversWholeFile: Bool { true }
+
+    /// Decoded length of the loaded track, falling back to its metadata while loading.
+    var fileDuration: TimeInterval {
+        // `currentFullBuffer` isn't observed; `waveformData` arrives just after it and is.
+        if waveformData != nil, let buffer = currentFullBuffer {
+            return Double(buffer.frameLength) / buffer.format.sampleRate
+        }
+        return currentTrack?.duration ?? 0
+    }
+
     // MARK: - Init
 
     init(audioEngine: AudioEngineManager) {
@@ -41,31 +53,23 @@ final class PreviewPlaybackController: PlaybackController {
         playTrack(track)
     }
 
-    /// A fully decoded track, with the routing it was decoded for.
-    struct DecodedTrack {
-        let buffer: AVAudioPCMBuffer
-        let outputChannel: AudioEngineManager.OutputChannel
+    /// Loads `track` without playing it, replacing the current one. Does nothing if
+    /// `track` is already in the preview player.
+    func loadPaused(_ track: Track) {
+        guard currentTrack?.id != track.id else { return }
+        // playTrack() carries the old track's playing state over, so clear it first.
+        reset()
+        playTrack(track, startPlayback: false)
     }
 
-    /// Moves to `time` in `track`, measured from the start of the file. Never starts
-    /// playback: a playing track keeps playing and a paused one stays paused. If `track`
-    /// isn't in the preview player it is loaded paused, replacing the current one;
-    /// passing `decoded` avoids the delay of reading the file.
-    func cue(_ track: Track, at time: TimeInterval, decoded: DecodedTrack? = nil) {
-        if currentTrack?.id != track.id {
-            // playTrack() carries the old track's playing state over, so clear it first.
-            reset()
-            // The routing or the hardware's sample rate may have changed since decoding.
-            let isUsable = decoded?.outputChannel == outputChannel
-                && decoded?.buffer.format.sampleRate == audioEngine.playerFormat?.sampleRate
-            playTrack(track, cachedBuffer: isUsable ? decoded?.buffer : nil, startPlayback: false)
-        }
+    /// Seeks to `time` measured from the start of the file rather than from cue-in.
+    func seek(toTrackTime time: TimeInterval) {
         seek(to: time - (trackTime - currentTime))
     }
 
-    /// Plays `track` from `time`, measured from the start of the file.
-    func audition(_ track: Track, from time: TimeInterval, decoded: DecodedTrack? = nil) {
-        cue(track, at: time, decoded: decoded)
+    /// Plays the loaded track from `time`, measured from the start of the file.
+    func play(fromTrackTime time: TimeInterval) {
+        seek(toTrackTime: time)
         resume()
     }
 

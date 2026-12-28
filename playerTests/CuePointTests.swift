@@ -106,43 +106,24 @@ final class CuePointTests: XCTestCase {
         deck.stop()
     }
 
-    func test_audition_playsFromTimeInFile_whetherOrNotLoaded() async throws {
+    func test_seek_movesPositionWithoutChangingPlayState() async throws {
         let deck = PreviewPlaybackController(audioEngine: AudioEngineManager())
         deck.volume = 0
         let track = try makeTrack(duration: 20)
         track.cuePointIn = 5
 
-        deck.audition(track, from: 12)
-        await waitUntil { deck.isPlaying && deck.currentFullBuffer != nil }
-        XCTAssertTrue(deck.isPlaying)
-        XCTAssertEqual(deck.trackTime, 12, accuracy: 1)
-        try await Task.sleep(for: .milliseconds(300))
-        XCTAssertEqual(deck.trackTime, 12.2, accuracy: 1)
-
-        deck.stop()
-        deck.audition(track, from: 8)
-        XCTAssertTrue(deck.isPlaying)
-        XCTAssertEqual(deck.trackTime, 8, accuracy: 1)
-        deck.stop()
-    }
-
-    func test_cue_movesPositionWithoutChangingPlayState() async throws {
-        let deck = PreviewPlaybackController(audioEngine: AudioEngineManager())
-        deck.volume = 0
-        let track = try makeTrack(duration: 20)
-        track.cuePointIn = 5
-
-        deck.cue(track, at: 12)
+        deck.loadPaused(track)
+        deck.seek(toTrackTime: 12)
         await waitUntil { deck.currentFullBuffer != nil }
-        XCTAssertFalse(deck.isPlaying, "Loading by click must not start playback")
+        XCTAssertFalse(deck.isPlaying, "Loading paused must not start playback")
         XCTAssertEqual(deck.trackTime, 12, accuracy: 0.01)
 
         deck.resume()
-        deck.cue(track, at: 8)
+        deck.seek(toTrackTime: 8)
         XCTAssertTrue(deck.isPlaying, "A playing track keeps playing")
 
         deck.pause()
-        deck.cue(track, at: 15)
+        deck.seek(toTrackTime: 15)
         try await Task.sleep(for: .milliseconds(200))
         XCTAssertFalse(deck.isPlaying, "A paused track stays paused")
         XCTAssertEqual(deck.trackTime, 15, accuracy: 0.01)
@@ -150,38 +131,14 @@ final class CuePointTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(300))
         XCTAssertEqual(deck.trackTime, 15.2, accuracy: 0.3)
 
-        // Clicking in another track's editor while this one plays.
+        // Editing another track's cues while this one plays.
         let other = try makeTrack(duration: 20)
-        deck.cue(other, at: 3)
+        deck.loadPaused(other)
+        deck.seek(toTrackTime: 3)
         await waitUntil { deck.currentFullBuffer != nil }
         XCTAssertFalse(deck.isPlaying)
         XCTAssertEqual(deck.trackTime, 3, accuracy: 0.01)
         deck.stop()
-    }
-
-    func test_audition_withDecodedAudio_startsWithoutReadingFile() throws {
-        let engine = AudioEngineManager()
-        let deck = PreviewPlaybackController(audioEngine: engine)
-        deck.volume = 0
-        let track = try makeTrack(duration: 20)
-        track.cuePointIn = 5
-        let buffer = try AudioEngineManager.loadBuffer(
-            url: track.accessibleURL(libraryFolderURL: nil), outputChannel: .right,
-            playerFormat: engine.playerFormat)
-        let decoded = PreviewPlaybackController.DecodedTrack(buffer: buffer, outputChannel: .right)
-
-        // No waiting: the deck must be ready as soon as the call returns.
-        deck.audition(track, from: 12, decoded: decoded)
-        XCTAssertTrue(deck.currentFullBuffer === buffer)
-        XCTAssertTrue(deck.isPlaying)
-        XCTAssertEqual(deck.trackTime, 12, accuracy: 0.1)
-
-        // Audio decoded for the old routing would come out of the wrong channel.
-        deck.unload()
-        deck.outputChannel = .both
-        deck.cue(track, at: 12, decoded: decoded)
-        XCTAssertNil(deck.currentFullBuffer)
-        deck.unload()
     }
 
     func test_previewReturnsToCueInAtEnd_andCanPlayAgain() async throws {
@@ -189,7 +146,8 @@ final class CuePointTests: XCTestCase {
         deck.volume = 0
         let track = try makeTrack(duration: 20)
         track.cuePointIn = 5
-        deck.audition(track, from: 19.5)
+        deck.loadPaused(track)
+        deck.play(fromTrackTime: 19.5)
         await waitUntil { deck.isPlaying && deck.currentFullBuffer != nil }
         await waitUntil { !deck.isPlaying }
         XCTAssertFalse(deck.isPlaying)
@@ -226,7 +184,7 @@ final class CuePointTests: XCTestCase {
 
     // MARK: - Dragging
 
-    private final class RangeBox { var range: CueRange; var commits = 0; init(_ r: CueRange) { range = r } }
+    private final class RangeBox { var range: CueRange; var commits = 0; var seeks: [TimeInterval] = []; var seekEnds = 0; init(_ r: CueRange) { range = r } }
 
     /// Drags on a hosted waveform with real mouse events. The track is laid out at 1 pt per second.
     private func drag(from start: CGFloat, to end: CGFloat, in box: RangeBox) async {
@@ -235,7 +193,8 @@ final class CuePointTests: XCTestCase {
         let view = CueWaveformView(
             waveform: WaveformData(peaks: [0.5, 1]),
             range: Binding(get: { box.range }, set: { box.range = $0 }),
-            onCommit: { box.commits += 1 }, onSelectPosition: { _ in }
+            onCommit: { box.commits += 1 }, onBeginSeek: {},
+            onSeek: { box.seeks.append($0) }, onEndSeek: { box.seekEnds += 1 }
         ) { EmptyView() }.frame(width: width, height: height)
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: height),
                               styleMask: [.borderless], backing: .buffered, defer: false)
@@ -270,5 +229,17 @@ final class CuePointTests: XCTestCase {
         XCTAssertEqual(box.range.cueIn, 100, accuracy: 0.5)
         XCTAssertEqual(box.range.cueOut, 300, accuracy: 0.5)
         XCTAssertEqual(box.commits, 2)
+    }
+
+    func test_draggingWaveform_seeksOnlyBetweenCues() async {
+        let box = RangeBox(CueRange(cueIn: 100, cueOut: 300, duration: 400))
+        await drag(from: 150, to: 350, in: box)
+        XCTAssertEqual(box.seeks.first ?? 0, 150, accuracy: 0.5)
+        XCTAssertEqual(box.seeks.last ?? 0, 300, accuracy: 0.5)
+        XCTAssertEqual(box.seekEnds, 1)
+        box.seeks = []
+        await drag(from: 50, to: 150, in: box)
+        XCTAssertEqual(box.seeks, [], "A drag starting outside the cues is ignored")
+        XCTAssertEqual(box.commits, 0)
     }
 }

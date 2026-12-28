@@ -128,6 +128,9 @@ class PlaybackController {
     /// PreviewPlaybackController overrides this via `bypassCuePoints`.
     var shouldApplyCuePoints: Bool { true }
 
+    /// When `true`, `waveformData` spans the whole file rather than cue-in to cue-out.
+    var waveformCoversWholeFile: Bool { false }
+
     /// Called on the main thread when a track's buffer has finished playing.
     /// The generation matches the generation at schedule time — subclasses should
     /// only act if `self.playbackGeneration == generation`.
@@ -716,9 +719,10 @@ class PlaybackController {
         waveformGeneration += 1
         let gen        = waveformGeneration
         let sampleRate = buffer.format.sampleRate
-        let startFrame = effectiveStartFrame(for: track, sampleRate: sampleRate)
-        let endFrame   = effectiveEndFrame(for: track, sampleRate: sampleRate)
-                         ?? AVAudioFramePosition(buffer.frameLength)
+        let wholeFile  = AVAudioFramePosition(buffer.frameLength)
+        let startFrame = waveformCoversWholeFile ? 0 : effectiveStartFrame(for: track, sampleRate: sampleRate)
+        let endFrame   = waveformCoversWholeFile ? wholeFile
+                         : effectiveEndFrame(for: track, sampleRate: sampleRate) ?? wholeFile
         let channel    = outputChannel
 
         Task.detached(priority: .utility) { [weak self] in
