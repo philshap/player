@@ -32,6 +32,17 @@ struct playerApp: App {
         .defaultSize(width: 500, height: 300)
         .restorationBehavior(.automatic)
 
+        // Cue point editor — one window per track
+        WindowGroup("Cue Points", id: CueEditorView.windowID, for: UUID.self) { $trackID in
+            if let trackID, let container = appState.modelContainer {
+                CueEditorView(trackID: trackID)
+                    .environment(appState)
+                    .modelContainer(container)
+            }
+        }
+        .defaultSize(width: 900, height: 320)
+        .restorationBehavior(.disabled)
+
         // Playlist windows — one per playlist, opened by PersistentIdentifier
         WindowGroup("Playlist", id: "playlist", for: String.self) { $playlistID in
             if let playlistID {

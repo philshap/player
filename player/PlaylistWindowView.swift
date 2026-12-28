@@ -15,6 +15,7 @@ struct PlaylistWindowView: View {
     @Query private var playlists: [Playlist]
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openWindow) private var openWindow
 
     @Query private var allLibraryTracks: [Track]
 
@@ -24,6 +25,7 @@ struct PlaylistWindowView: View {
     @State private var showStopConfirmation = false
     @State private var selectedTrackID: Track.ID?
     @State private var showBPMGraph = false
+    @State private var editingTrack: Track?
 
     private var playlist: Playlist? {
         guard let uuid = UUID(uuidString: playlistID) else { return nil }
@@ -129,8 +131,24 @@ struct PlaylistWindowView: View {
                 alert.runModal()
             }
         })
+        .background(
+            Button("") {
+                editingTrack = tracks.first { $0.id == selectedTrackID }
+            }
+            .keyboardShortcut("i", modifiers: .command)
+            .opacity(0)
+            .allowsHitTesting(false)
+        )
         .sheet(isPresented: $isRenaming) {
             renameSheet(playlist)
+        }
+        .sheet(item: $editingTrack) { track in
+            TrackMetadataEditorView(
+                tracks: [track],
+                allTags: Set(allLibraryTracks.flatMap(\.tags)).sorted()
+            ) {
+                editingTrack = nil
+            }
         }
         .confirmationDialog(
             "Delete Playlist",
@@ -243,17 +261,21 @@ struct PlaylistWindowView: View {
             Divider()
             Button("Jump to Cue In (\(cueIn.mmss()))") {
                 if appState.mainPlayback.currentTrack?.id == track.id {
-                    appState.mainPlayback.seek(to: cueIn)
+                    // Playback positions are relative to cue-in.
+                    appState.mainPlayback.seek(to: 0)
                 }
             }
             .disabled(appState.mainPlayback.currentTrack?.id != track.id)
         }
 
-        if track.cuePointIn != nil || track.cuePointOut != nil {
-            Button("Clear Cue Points") {
-                track.cuePointIn = nil
-                track.cuePointOut = nil
-            }
+        Divider()
+        Button("Edit Metadata…") {
+            editingTrack = track
+        }
+        .keyboardShortcut("i", modifiers: .command)
+
+        Button("Edit Cue Points…") {
+            openWindow(id: CueEditorView.windowID, value: track.id)
         }
 
         Divider()

@@ -99,6 +99,33 @@ struct TrackRow: Identifiable, Sendable {
     }
 }
 
+/// The user-editable fields shown in the table, compared to detect when rows are stale.
+private struct TrackEditableFields: Equatable {
+    let title: String
+    let artist: String
+    let album: String
+    let bpm: Double?
+    let rating: Int
+    let tags: [String]
+    let playCount: Int
+    let lastPlayedDate: Date?
+    let cuePointIn: TimeInterval?
+    let cuePointOut: TimeInterval?
+
+    init(_ track: Track) {
+        title = track.title
+        artist = track.artist
+        album = track.album
+        bpm = track.bpm
+        rating = track.rating
+        tags = track.tags
+        playCount = track.playCount
+        lastPlayedDate = track.lastPlayedDate
+        cuePointIn = track.cuePointIn
+        cuePointOut = track.cuePointOut
+    }
+}
+
 // MARK: - NSItemProvider helper
 
 extension NSItemProvider {
@@ -255,9 +282,8 @@ struct LibraryView: View {
             // content is visible. Deletions preserve the current scroll position.
             recomputeAllRows(resetScroll: newCount > oldCount)
         }
-        .onChange(of: tracks.map(\.rating)) { recomputeAllRows(resetScroll: false) }
-        .onChange(of: tracks.map(\.playCount)) { recomputeAllRows(resetScroll: false) }
-        .onChange(of: tracks.map(\.lastPlayedDate)) { recomputeAllRows(resetScroll: false) }
+        // Tracks can also be edited from playlist and cue point windows.
+        .onChange(of: tracks.map { TrackEditableFields($0) }) { recomputeAllRows(resetScroll: false) }
         .sheet(isPresented: isEditingBinding) {
             TrackMetadataEditorView(tracks: editingTracks, allTags: allTagsInLibrary) {
                 editingTracks = []
@@ -511,28 +537,6 @@ struct LibraryView: View {
                     appState.previewPlayback.load(firstTrack)
                 }
 
-                // Cue point editing — set against current preview position
-                let previewIsThisTrack = appState.previewPlayback.currentTrack?.id == firstTrack.id
-                if previewIsThisTrack {
-                    Divider()
-                    Button("Set Cue In at Preview Position") {
-                        firstTrack.cuePointIn = appState.previewPlayback.currentTime
-                        recomputeAllRows(resetScroll: false)
-                    }
-                    Button("Set Cue Out at Preview Position") {
-                        firstTrack.cuePointOut = appState.previewPlayback.currentTime
-                        recomputeAllRows(resetScroll: false)
-                    }
-                }
-
-                if firstTrack.cuePointIn != nil || firstTrack.cuePointOut != nil {
-                    Button("Clear Cue Points") {
-                        firstTrack.cuePointIn = nil
-                        firstTrack.cuePointOut = nil
-                        recomputeAllRows(resetScroll: false)
-                    }
-                }
-
                 Divider()
 
                 Menu("Add to Playlist") {
@@ -554,6 +558,11 @@ struct LibraryView: View {
                         .compactMap { row in tracks.first { $0.id == row.id } }
                 }
                 .keyboardShortcut("i", modifiers: .command)
+
+                Button("Edit Cue Points…") {
+                    openWindow(id: CueEditorView.windowID, value: firstTrack.id)
+                }
+                .disabled(selectedTracks.count > 1)
 
                 Button("Detect BPM") {
                     Task {

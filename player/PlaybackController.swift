@@ -90,6 +90,11 @@ class PlaybackController {
     /// slice it without re-reading from disk or resolving bookmarks.
     @ObservationIgnored var currentFullBuffer: AVAudioPCMBuffer?
 
+    /// The current track's cue points as of when it was loaded. Playback positions are
+    /// relative to these, so editing the track must not change them mid-play; see
+    /// `reloadCuePoints()`.
+    @ObservationIgnored private var loadedCuePoints: (cueIn: TimeInterval?, cueOut: TimeInterval?)
+
     /// Cancellable background load task (initial load + slow-path seeks).
     @ObservationIgnored var loadTask: Task<Void, Never>?
 
@@ -278,6 +283,8 @@ class PlaybackController {
         }
 
         // Slow path: buffer not yet loaded. Load in background, then seek.
+        // Show the requested position meanwhile if resume() is called before it arrives.
+        seekTimeOffset = position
         loadBuffer(for: track, generation: gen) { [weak self] buffer in
             guard let self else { return }
             self.currentFullBuffer = buffer
@@ -304,6 +311,7 @@ class PlaybackController {
 
         seekTimeOffset = 0
         currentTrack    = track
+        loadedCuePoints = (track.cuePointIn, track.cuePointOut)
         duration        = effectiveDuration(for: track)
         currentTime     = 0
         waveformData    = nil
@@ -346,21 +354,54 @@ class PlaybackController {
 
     // MARK: - Cue Points
 
+    /// Cue points to play `track` with: the loaded ones for the current track.
+    private func cuePoints(for track: Track) -> (cueIn: TimeInterval?, cueOut: TimeInterval?) {
+        track.id == currentTrack?.id ? loadedCuePoints : (track.cuePointIn, track.cuePointOut)
+    }
+
+    /// Current position measured from the start of the file rather than from cue-in.
+    var trackTime: TimeInterval {
+        currentTime + (shouldApplyCuePoints ? loadedCuePoints.cueIn ?? 0 : 0)
+    }
+
+    /// Adopts cue points edited while the track is loaded. Keeps the same place in the
+    /// audio, or returns to cue-in if that place is no longer inside the cues.
+    func reloadCuePoints() {
+        guard let track = currentTrack else { return }
+        let wasPlaying   = isPlaying
+        let isAtStart    = !wasPlaying && currentTime == 0
+        let previousTime = trackTime
+
+        loadedCuePoints = (track.cuePointIn, track.cuePointOut)
+        duration        = effectiveDuration(for: track)
+
+        // Still loading: the new cue points are applied when the buffer arrives.
+        guard let buffer = currentFullBuffer else { return }
+
+        let position = previousTime - (loadedCuePoints.cueIn ?? 0)
+        currentTime  = !isAtStart && position >= 0 && position < duration ? position : 0
+        triggerWaveformAnalysis(buffer: buffer, track: track)
+        isPlaying = false
+        stopPositionTimer()
+        commitSeek(to: currentTime, track: track, startPlayback: wasPlaying)
+    }
+
     func effectiveDuration(for track: Track) -> TimeInterval {
         guard shouldApplyCuePoints else { return track.duration }
-        let cueIn  = track.cuePointIn ?? 0
-        let cueOut = track.cuePointOut ?? track.duration
+        let cues   = cuePoints(for: track)
+        let cueIn  = cues.cueIn ?? 0
+        let cueOut = cues.cueOut ?? track.duration
         return max(0, cueOut - cueIn)
     }
 
     func effectiveStartFrame(for track: Track, sampleRate: Double) -> AVAudioFramePosition {
         guard shouldApplyCuePoints else { return 0 }
-        return track.cuePointIn.map { AVAudioFramePosition($0 * sampleRate) } ?? 0
+        return cuePoints(for: track).cueIn.map { AVAudioFramePosition($0 * sampleRate) } ?? 0
     }
 
     func effectiveEndFrame(for track: Track, sampleRate: Double) -> AVAudioFramePosition? {
         guard shouldApplyCuePoints else { return nil }
-        return track.cuePointOut.map { AVAudioFramePosition($0 * sampleRate) }
+        return cuePoints(for: track).cueOut.map { AVAudioFramePosition($0 * sampleRate) }
     }
 
     /// Slices `fullBuffer` to the playable range for `track` (cue-in..cue-out).

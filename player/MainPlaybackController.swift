@@ -186,6 +186,13 @@ final class MainPlaybackController: PlaybackController {
 
     // MARK: - Overridden Hooks
 
+    /// Rescheduling would interrupt the main output, so a track that is playing keeps
+    /// the cue points it started with; edits apply the next time it is loaded.
+    override func reloadCuePoints() {
+        guard !isPlaying, !isInGap else { return }
+        super.reloadCuePoints()
+    }
+
     override func willStartTrack(_ track: Track, generation: Int) {
         cancelPrefetch()
     }

@@ -71,7 +71,7 @@ The primary concern is preventing accidental modifications during live playback 
 - Search bar for filtering by metadata (also matches tag names)
 - Tag filter bar above the table — toggle buttons per tag, AND-logic for multi-tag selection
 - Import button / drag-and-drop to add files
-- Context menu: add to playlist, load in preview, set/clear cue points, detect BPM, edit metadata, delete
+- Context menu: add to playlist, load in preview, edit metadata, edit cue points, detect BPM, delete
 - Sortable columns; sort ignores leading "The" in title and album
 - Sidebar with playlist list; drag tracks from table to playlist or to a "New Playlist" drop target
 - Whole-row drag support for multi-track selection
@@ -93,11 +93,19 @@ The primary concern is preventing accidental modifications during live playback 
 - Drag-and-drop from library into playlist (including during performance mode)
 - Dragging a track to another playlist moves it; holding Option copies instead (Finder convention — the cursor shows a "+" badge while copying, and Option can be toggled mid-drag; the state at drop time decides). Drags from the library always copy
 - Delete key removes the selected track from the playlist
-- Context menu: play from here, load in preview, jump to cue in, clear cue points, remove
+- Context menu: play from here, load in preview, jump to cue in, edit metadata, edit cue points, remove
 - Progress bar background on currently playing track
 - Playlist statistics footer: track count, total duration, BPM range/avg, average rating, unplayed count
 - Window closes automatically on playlist delete
 - Performance controls (seek bar, transport, gap picker) shown in the active playlist's window during performance mode
+
+### Cue Point Window
+- Opens from a track's context menu in the library or a playlist, one window per track
+- Waveform of the whole track with draggable cue-in and cue-out handles; an unset cue sits at the start or end of the track
+- Steppers adjust each cue by 0.1 s; Reset moves both back to the ends
+- Auditioning uses the preview deck (sharing the audio already decoded for the waveform, so it starts at once), with Play/Pause, Stop, Play from Cue In and Play to Cue Out
+- Clicking between the cues moves the playback position without starting playback or resuming a paused track
+- Changes are saved when a drag ends. A track playing on the main deck keeps its cues until it is next loaded
 
 ## Audio Architecture
 
@@ -121,7 +129,7 @@ The primary concern is preventing accidental modifications during live playback 
 - Date added
 - Play count and last played date
 - Rating (0–5 stars)
-- Cue point in / cue point out (set from playback position; auto-advance on cue-out)
+- Cue point in / cue point out (set in the cue point window; auto-advance on cue-out)
 - Album artwork (stored as JPEG thumbnail, up to 200px)
 
 ### Playlist

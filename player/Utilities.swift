@@ -147,4 +147,11 @@ extension TimeInterval {
         let total = Int(self)
         return String(format: "%d:%02d", total / 60, total % 60)
     }
+
+    /// Returns a "m:ss.t" string, e.g. "3:07.4". Returns "0:00.0" for non-finite or negative values.
+    func mmssTenths() -> String {
+        guard isFinite && self >= 0 else { return "0:00.0" }
+        let tenths = Int((self * 10).rounded())
+        return String(format: "%d:%02d.%d", tenths / 600, tenths / 10 % 60, tenths % 10)
+    }
 }

@@ -16,6 +16,8 @@ struct TrackMetadataEditorView: View {
     let allTags: [String]
     var onDismiss: () -> Void
 
+    @Environment(AppState.self) private var appState
+
     // MARK: - Editable fields
 
     @State private var currentIndex: Int
@@ -163,7 +165,7 @@ struct TrackMetadataEditorView: View {
                                     .foregroundStyle(.secondary)
                                     .monospacedDigit()
                                 Button("Clear") {
-                                    track.cuePointIn = nil
+                                    appState.setCuePoints(in: nil, out: track.cuePointOut, for: track)
                                 }
                                 .font(.callout)
                                 .buttonStyle(.borderless)
@@ -180,7 +182,7 @@ struct TrackMetadataEditorView: View {
                                     .foregroundStyle(.secondary)
                                     .monospacedDigit()
                                 Button("Clear") {
-                                    track.cuePointOut = nil
+                                    appState.setCuePoints(in: track.cuePointIn, out: nil, for: track)
                                 }
                                 .font(.callout)
                                 .buttonStyle(.borderless)

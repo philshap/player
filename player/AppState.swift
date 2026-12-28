@@ -129,6 +129,19 @@ final class AppState {
         try loadLibrary(at: folderURL)
     }
 
+    // MARK: - Cue Points
+
+    /// Saves new cue points and updates any deck that has the track loaded.
+    func setCuePoints(in cueIn: TimeInterval?, out cueOut: TimeInterval?, for track: Track) {
+        guard track.cuePointIn != cueIn || track.cuePointOut != cueOut else { return }
+        track.cuePointIn = cueIn
+        track.cuePointOut = cueOut
+        for deck in [mainPlayback, previewPlayback] as [PlaybackController]
+        where deck.currentTrack?.id == track.id {
+            deck.reloadCuePoints()
+        }
+    }
+
     // MARK: - iTunes Media Access
 
     func grantItunesMediaAccess(at url: URL) {

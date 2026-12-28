@@ -60,6 +60,10 @@ All player-node operations (stop, play, scheduleBuffer) are dispatched to a seri
 
 Every `PlaybackController` has an `Int` property `playbackGeneration` that increments on every play, seek, and stop. Async callbacks (buffer load completions, AVAudioPlayerNode completion handlers) capture the generation at dispatch time and are no-ops if `self.playbackGeneration != capturedGeneration` when they fire. This prevents stale completions from corrupting state during rapid navigation.
 
+### Cue Points
+
+Playback positions are relative to cue-in. `PlaybackController` snapshots a track's cue points when it loads the track, so always change them through `AppState.setCuePoints(in:out:for:)`, which also updates the decks. A track playing on the main deck keeps its cues until it is next loaded.
+
 ### Pre-fetch
 
 When a track starts playing, `MainPlaybackController.didStartTrack` immediately kicks off `prefetchNext(index:generation:)` on a background Task. Once the next track's buffer is loaded it is stored in `preloadedBuffer`. When auto-advance fires, `playTrack(at:)` claims the buffer and schedules it directly — no disk read at the track boundary.
@@ -76,10 +80,11 @@ The library is a self-contained folder (`library.sqlite` + `Music/` subfolder). 
 
 ### Multi-Window Layout
 
-The app uses three window types (defined in `playerApp.swift`):
+The app uses four window types (defined in `playerApp.swift`):
 - `Window("Library", id: "library")` — `LibraryView`
 - `Window("Player", id: "player")` — `PlayerView`
 - `WindowGroup("Playlist", id: "playlist", for: String.self)` — `PlaylistWindowView`, one per playlist
+- `WindowGroup("Cue Points", id: "cue-editor", for: UUID.self)` — `CueEditorView`, one per track
 
 Global keyboard shortcuts are registered via `CommandMenu("Playback")` in the scene's `.commands` modifier.
 
