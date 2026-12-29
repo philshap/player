@@ -106,6 +106,27 @@ final class CuePointTests: XCTestCase {
         deck.stop()
     }
 
+    /// Cues of tracks further down the playlist can be edited mid-performance, even after
+    /// the next track's audio has been prefetched.
+    func test_mainDeck_usesCuesEditedBeforeTrackStarts() async throws {
+        let deck = MainPlaybackController(audioEngine: AudioEngineManager())
+        deck.volume = 0
+        let first = try makeTrack(duration: 20), second = try makeTrack(duration: 20)
+        deck.loadTracks([first, second])
+        deck.play()
+        await waitUntil { deck.isPlaying && deck.currentFullBuffer != nil }
+        try await Task.sleep(for: .milliseconds(500)) // Let the prefetch finish.
+
+        second.cuePointIn = 4
+        second.cuePointOut = 10
+        deck.nextTrack()
+        XCTAssertTrue(deck.isPlaying)
+        XCTAssertNotNil(deck.currentFullBuffer, "Prefetched audio should have been used")
+        XCTAssertEqual(deck.duration, 6)
+        XCTAssertEqual(deck.trackTime, 4, accuracy: 0.1)
+        deck.stop()
+    }
+
     func test_seek_movesPositionWithoutChangingPlayState() async throws {
         let deck = PreviewPlaybackController(audioEngine: AudioEngineManager())
         deck.volume = 0
@@ -194,8 +215,9 @@ final class CuePointTests: XCTestCase {
             waveform: WaveformData(peaks: [0.5, 1]),
             range: Binding(get: { box.range }, set: { box.range = $0 }),
             onCommit: { box.commits += 1 }, onBeginSeek: {},
-            onSeek: { box.seeks.append($0) }, onEndSeek: { box.seekEnds += 1 }
-        ) { EmptyView() }.frame(width: width, height: height)
+            onSeek: { box.seeks.append($0) }, onEndSeek: { box.seekEnds += 1 },
+            currentTime: { 0 }
+        ).frame(width: width, height: height)
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: height),
                               styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false

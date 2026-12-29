@@ -9,7 +9,7 @@ import SwiftUI
 
 /// Whole-track waveform with draggable cue handles. Audio outside the cues is dimmed.
 /// Clicking or dragging between the cues moves the playback position.
-struct CueWaveformView<Playhead: View>: View {
+struct CueWaveformView: View {
     let waveform: WaveformData
     @Binding var range: CueRange
     let onCommit: () -> Void
@@ -18,9 +18,9 @@ struct CueWaveformView<Playhead: View>: View {
     let onSeek: (TimeInterval) -> Void
     let onEndSeek: () -> Void
     var tint: Color = .accentColor
-    /// When false the handles are shown but can't be moved.
-    var isEditable = true
-    @ViewBuilder let playhead: Playhead
+    /// Playback position measured from the start of the track. A closure so that only the
+    /// played region observes it, and the bars aren't redrawn on every tick.
+    let currentTime: () -> TimeInterval
 
     /// Distance from the pointer to the handle's line when the drag began, so
     /// grabbing the edge of a handle doesn't move it.
@@ -31,6 +31,7 @@ struct CueWaveformView<Playhead: View>: View {
 
     /// Each handle's tab sits outside the range it bounds, so the two never overlap.
     private static var tabWidth: CGFloat { 14 }
+    private static var outsideOpacity: Double { 0.1 }
     private static var spaceName: String { "cueWaveform" }
 
     var body: some View {
@@ -41,15 +42,18 @@ struct CueWaveformView<Playhead: View>: View {
 
             ZStack(alignment: .topLeading) {
                 Canvas { context, size in
-                    let bars = barsPath(in: size)
-                    context.fill(bars, with: .color(.secondary.opacity(0.3)))
-                    context.clip(to: Path(CGRect(x: inX, y: 0, width: outX - inX, height: size.height)))
-                    context.fill(bars, with: .color(tint))
+                    context.drawWaveformBars(waveform, size: size, tint: tint) { x in
+                        x >= inX && x <= outX ? WaveformSeekBar.unplayedOpacity : Self.outsideOpacity
+                    }
                 }
                 .contentShape(Rectangle())
                 .gesture(seekGesture(width: width))
 
-                playhead.allowsHitTesting(false)
+                PlayedRegion(
+                    bars: WaveformBars(waveform: waveform, tint: tint),
+                    cueIn: range.cueIn, duration: range.duration, currentTime: currentTime
+                )
+                .allowsHitTesting(false)
 
                 handle(isCueIn: true, width: width, height: proxy.size.height)
                     .offset(x: inX - Self.tabWidth)
@@ -60,7 +64,6 @@ struct CueWaveformView<Playhead: View>: View {
         }
         // Leave room for the tabs when the cues are at the ends of the track.
         .padding(.horizontal, Self.tabWidth)
-        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 6))
     }
 
     private func seekGesture(width: CGFloat) -> some Gesture {
@@ -102,7 +105,7 @@ struct CueWaveformView<Playhead: View>: View {
         }
         .frame(width: Self.tabWidth, height: height)
         .contentShape(Rectangle())
-        .pointerStyle(isEditable ? .columnResize : .default)
+        .pointerStyle(.columnResize)
         .gesture(
             DragGesture(minimumDistance: 0, coordinateSpace: .named(Self.spaceName))
                 .onChanged { value in
@@ -117,14 +120,12 @@ struct CueWaveformView<Playhead: View>: View {
                 .onEnded { _ in
                     grabOffset = nil
                     onCommit()
-                },
-            isEnabled: isEditable
+                }
         )
         .accessibilityElement()
         .accessibilityLabel(isCueIn ? "Cue in" : "Cue out")
         .accessibilityValue((isCueIn ? range.cueIn : range.cueOut).mmssTenths())
         .accessibilityAdjustableAction { direction in
-            guard isEditable else { return }
             let delta: TimeInterval = direction == .increment ? 1 : -1
             if isCueIn {
                 range.moveCueIn(to: range.cueIn + delta)
@@ -142,16 +143,39 @@ struct CueWaveformView<Playhead: View>: View {
     private func time(atX x: CGFloat, width: CGFloat) -> TimeInterval {
         width > 0 ? x / width * range.duration : 0
     }
+}
 
-    private func barsPath(in size: CGSize) -> Path {
-        let binWidth = size.width / CGFloat(max(waveform.peaks.count, 1))
-        let midY = size.height / 2
-        var path = Path()
-        for (bin, peak) in waveform.peaks.enumerated() {
-            let half = max(CGFloat(peak) * midY * 0.9, 0.5)
-            path.addRect(CGRect(x: CGFloat(bin) * binWidth, y: midY - half, width: binWidth, height: half * 2))
+private struct WaveformBars: View {
+    let waveform: WaveformData
+    let tint: Color
+
+    var body: some View {
+        Canvas { context, size in
+            context.drawWaveformBars(waveform, size: size, tint: tint) { _ in 1 }
         }
-        return path
+    }
+}
+
+/// Full-strength bars from cue-in up to the playback position, and the playhead.
+private struct PlayedRegion: View {
+    let bars: WaveformBars
+    let cueIn: TimeInterval
+    let duration: TimeInterval
+    let currentTime: () -> TimeInterval
+
+    var body: some View {
+        if duration > 0 {
+            let start = cueIn / duration
+            let now = (currentTime() / duration).clamped(to: 0...1)
+            bars.mask {
+                GeometryReader { proxy in
+                    Rectangle()
+                        .frame(width: max(0, now - start) * proxy.size.width)
+                        .offset(x: start * proxy.size.width)
+                }
+            }
+            CuePlayheadLine(fraction: now)
+        }
     }
 }
 

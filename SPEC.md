@@ -84,7 +84,7 @@ The primary concern is preventing accidental modifications during live playback 
 - Preview waveform shows the whole track with draggable cue-in and cue-out handles; an unset cue sits at the start or end of the track
 - Steppers adjust each cue by 0.1 s; Reset moves both back to the ends; buttons play from cue in and the last 5 seconds to cue out
 - Clicking or dragging between the cues moves the playback position without resuming a paused track
-- Cue changes are saved when a drag ends. A track playing on the main deck keeps its cues until it is next loaded. Cues are locked in performance mode
+- Cue changes are saved when a drag ends. A track playing on the main deck keeps its cues until it is next loaded, so cues can also be edited during performance mode, e.g. for tracks later in the playlist
 - Edit Cue Points in a track's context menu loads it in preview, paused, and brings this window forward
 - Channel routing toggle per output (left-only vs. both channels)
 - Volume control for preview — slider with clickable speaker icons at each end that step the volume (5% per click, hold to repeat)

@@ -261,8 +261,6 @@ struct PlayerView: View {
                 PreviewDeckView(
                     controller: appState.previewPlayback,
                     tint: previewTint,
-                    // Cue points are locked, like other edits, while performing.
-                    isEditable: !appState.isPerformanceMode,
                     onSetCuePoints: { track, range in
                         appState.setCuePoints(in: range.storedCueIn, out: range.storedCueOut, for: track)
                     }
@@ -594,7 +592,6 @@ private struct GapPickerView: View {
 struct PreviewDeckView: View {
     let controller: PreviewPlaybackController
     let tint: Color
-    let isEditable: Bool
     let onSetCuePoints: (Track, CueRange) -> Void
 
     var body: some View {
@@ -660,12 +657,12 @@ struct PreviewDeckView: View {
                 if let track = controller.currentTrack {
                     PreviewCueEditor(
                         controller: controller, track: track, tint: tint,
-                        isEditable: isEditable, onSetCuePoints: onSetCuePoints
+                        onSetCuePoints: onSetCuePoints
                     )
                     // Discard an unfinished drag when another track is loaded.
                     .id(track.id)
                 } else {
-                    RoundedRectangle(cornerRadius: 6).fill(.quaternary.opacity(0.5))
+                    WaveformPlaceholder()
                 }
             }
             .frame(minHeight: 124)
@@ -680,7 +677,6 @@ private struct PreviewCueEditor: View {
     let controller: PreviewPlaybackController
     let track: Track
     let tint: Color
-    let isEditable: Bool
     let onSetCuePoints: (Track, CueRange) -> Void
 
     /// Cue positions while a handle is being dragged; saved when the drag ends.
@@ -704,14 +700,10 @@ private struct PreviewCueEditor: View {
                     onSeek: { controller.seek(toTrackTime: $0) },
                     onEndSeek: { controller.endInteractiveSeek() },
                     tint: tint,
-                    isEditable: isEditable
-                ) {
-                    PreviewPlayhead(controller: controller)
-                }
+                    currentTime: { controller.trackTime }
+                )
             } else {
-                RoundedRectangle(cornerRadius: 6)
-                    .fill(.quaternary.opacity(0.5))
-                    .overlay { ProgressView().controlSize(.small) }
+                WaveformPlaceholder()
             }
             controls(range)
         }
@@ -724,7 +716,6 @@ private struct PreviewCueEditor: View {
                 range.moveCueIn(to: range.cueIn + delta)
                 save(range)
             }
-            .disabled(!isEditable)
             Button("Play from Cue In", systemImage: "backward.end.fill") {
                 controller.play(fromTrackTime: range.cueIn)
             }
@@ -736,7 +727,7 @@ private struct PreviewCueEditor: View {
                 save(CueRange(cueIn: nil, cueOut: nil, duration: range.duration))
             }
             .labelStyle(.titleOnly)
-            .disabled(!isEditable || (range.storedCueIn == nil && range.storedCueOut == nil))
+            .disabled(range.storedCueIn == nil && range.storedCueOut == nil)
             .help("Move both cues back to the start and end of the track")
             Spacer(minLength: 0)
 
@@ -749,7 +740,6 @@ private struct PreviewCueEditor: View {
                 range.moveCueOut(to: range.cueOut + delta)
                 save(range)
             }
-            .disabled(!isEditable)
         }
         .labelStyle(.iconOnly)
         .controlSize(.small)
@@ -764,21 +754,18 @@ private struct PreviewCueEditor: View {
     }
 }
 
-// The two views below are the only observers of the preview deck's `currentTime`, so the
-// waveform isn't redrawn on every tick.
-
-private struct PreviewPlayhead: View {
-    let controller: PreviewPlaybackController
-
+/// The flat line shown until a waveform is available.
+private struct WaveformPlaceholder: View {
     var body: some View {
-        let duration = controller.fileDuration
-        if duration > 0 {
-            CuePlayheadLine(fraction: (controller.trackTime / duration).clamped(to: 0...1))
-        }
+        Rectangle()
+            .fill(.secondary.opacity(0.2))
+            .frame(height: 1)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
 /// Position and length measured from the start of the file, to match the cue times.
+/// Separate so that the deck isn't re-evaluated on every tick.
 private struct PreviewTimeLabel: View {
     let controller: PreviewPlaybackController
     let tint: Color
